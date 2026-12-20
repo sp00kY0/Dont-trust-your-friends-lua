@@ -1,0 +1,25 @@
+{
+  "schema": "lynx.project/1",
+  "name": "Dont trust your friends",
+  "entry": "src/main.luau",
+  "output": "build/bundle.luau",
+  "bundler": {
+    "kind": "none"
+  },
+  "run": {
+    "target": "bundle",
+    "buildBeforeRun": true,
+    "saveBeforeBuild": "all",
+    "clients": "selected"
+  },
+  "watch": {
+    "autoBuild": "off",
+    "runOnBuild": false,
+    "debounceMs": 300
+  },
+  "deploy": {
+    "autoexec": false,
+    "autoexecName": ""
+  },
+  "exclude": []
+}
