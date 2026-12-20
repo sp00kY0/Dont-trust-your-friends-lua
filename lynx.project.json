@@ -1,7 +1,7 @@
 {
   "schema": "lynx.project/1",
   "name": "Dont trust your friends",
-  "entry": "src/main.luau",
+  "entry": "src/Dont Trust Your Friends.luau",
   "output": "build/bundle.luau",
   "bundler": {
     "kind": "none"
