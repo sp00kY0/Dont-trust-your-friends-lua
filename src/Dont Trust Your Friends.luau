@@ -140,7 +140,7 @@ local function updateMonsterESP()
             and model ~= lp.Character
             and model ~= monsterModel
             and model.Name ~= "Viewmodel"
-            and not Players:GetPlayerFromCharacter(model)   -- <-- вот это вернул
+            and not Players:GetPlayerFromCharacter(model)
             and not monsterActive[model]
         then
             forceVisible(model)
