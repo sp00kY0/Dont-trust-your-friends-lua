@@ -254,7 +254,7 @@ connect(RS.Heartbeat, function()
         local camPos = cam.CFrame.Position
         for _, c in ipairs(pickups:GetChildren()) do
             if c:IsA("Model") then
-                local ok, pivot = pcall(c.GetPivot, c)
+                local ok, pivot = c.GetPivot()
                 if ok then
                     local vis = (pivot.Position - camPos).Magnitude <= MAX_DIST
                     for _, d in ipairs(c:GetDescendants()) do
@@ -322,15 +322,13 @@ end)
 
 local function applyInfiniteStamina(on)
     if not staminaCfg then return end
-    pcall(function()
-        if on then
-            staminaCfg.StaminaDrain = 1
-            staminaCfg.StaminaRegen = 1000
-        else
-            staminaCfg.StaminaDrain = origDrain or staminaCfg.StaminaDrain
-            staminaCfg.StaminaRegen = origRegen or staminaCfg.StaminaRegen
-        end
-    end)
+    if on then
+        staminaCfg.StaminaDrain = 1
+        staminaCfg.StaminaRegen = 1000
+    else
+        staminaCfg.StaminaDrain = origDrain or staminaCfg.StaminaDrain
+        staminaCfg.StaminaRegen = origRegen or staminaCfg.StaminaRegen
+    end
 end
 
 -- ===================== MAIN LOOP =====================
