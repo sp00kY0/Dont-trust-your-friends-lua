@@ -21,6 +21,13 @@ local settings = {
 local menuOpen = true
 local connections = {}
 
+local origLighting = {
+    Ambient = Lighting.Ambient,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    ExposureCompensation = Lighting.ExposureCompensation,
+    Brightness = Lighting.Brightness,
+}
+
 local function connect(sig, fn)
     local c = sig:Connect(fn)
     table.insert(connections, c)
@@ -150,14 +157,22 @@ local ESP_CONFIG = {
 
 local function scanESP(kind)
     local cfg = ESP_CONFIG[kind]
-    if not settings[kind .. "ESP"] then
+    if not settings[kind.."ESP"] then
         clearTable(cfg.activeTbl)
         return
     end
-    for _, m in ipairs(cfg.getList()) do
-        if cfg.filter(m) and not cfg.activeTbl[m] then
-            createESP(m, cfg.folder, cfg.color(m), cfg.text(m), cfg.activeTbl)
+    local list = cfg.getList()
+    local seen = {}
+    for _, m in ipairs(list) do
+        if cfg.filter(m) then
+            seen[m] = true
+            if not cfg.activeTbl[m] then
+                createESP(m, cfg.folder, cfg.color(m), cfg.text(m), cfg.activeTbl)
+            end
         end
+    end
+    for model in pairs(cfg.activeTbl) do
+        if not seen[model] then clearOne(cfg.activeTbl, model) end
     end
 end
 
@@ -180,7 +195,6 @@ local function killFxAll(folder)
     for _, c in ipairs(folder:GetChildren()) do killFx(c) end
 end
 
--- debounced monster refresh
 local monsterPending = false
 connect(workspace.DescendantAdded, function()
     if not settings.monsterESP or monsterPending then return end
@@ -219,11 +233,22 @@ end)
 local MAX_DIST = 100
 local lastLight = 0
 connect(RS.Heartbeat, function()
+
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local camPos = cam.CFrame.Position
+    for _, objs in pairs(active.loot) do
+        local b = objs[2]
+        if b and b.Adornee then
+            local dist = (b.Adornee.Position - camPos).Magnitude
+            b.Enabled = dist <= MAX_DIST
+        end
+    end
     local now = os.clock()
     if now - lastLight < 0.5 then return end
     lastLight = now
 
-    local cam = workspace.CurrentCamera
+    --[[local cam = workspace.CurrentCamera
     local pickups = workspace:FindFirstChild("Pickups")
     if pickups and cam then
         local camPos = cam.CFrame.Position
@@ -240,7 +265,7 @@ connect(RS.Heartbeat, function()
                 end
             end
         end
-    end
+    end]]
 
     Lighting.Ambient = Color3.fromRGB(90, 90, 100)
     Lighting.OutdoorAmbient = Color3.fromRGB(110, 110, 120)
@@ -465,7 +490,7 @@ unloadBtn.Parent = frame
 Instance.new("UICorner", unloadBtn).CornerRadius = UDim.new(0, 6)
 
 local function unload()
-    for _, c in ipairs(connections) do pcall(c.Disconnect, c) end
+    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
     clearTable(active.monster)
     clearTable(active.loot)
     clearTable(active.gift)
@@ -473,6 +498,23 @@ local function unload()
     folders.loot:Destroy()
     folders.gift:Destroy()
     gui:Destroy()
+
+    -- откат
+    if staminaCfg and origDrain then
+        staminaCfg.StaminaDrain = origDrain
+        staminaCfg.StaminaRegen = origRegen
+    end
+    Lighting.Ambient = origLighting.Ambient
+    Lighting.OutdoorAmbient = origLighting.OutdoorAmbient
+    Lighting.ExposureCompensation = origLighting.ExposureCompensation
+    Lighting.Brightness = origLighting.Brightness
+
+    local char = lp.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = 16 end
+    end
+
     getgenv().cheat.unload = nil
 end
 
