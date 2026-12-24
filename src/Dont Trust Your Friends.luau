@@ -1,218 +1,269 @@
--- ============================================================
---  Dont Trust Your Friends script
--- ============================================================
+-- Dont Trust Your Friends cheat
 getgenv().cheat = getgenv().cheat or {}
-if getgenv().cheat.unload then
-    getgenv().cheat.unload()
-end
+if getgenv().cheat.unload then getgenv().cheat.unload() end
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+local RS = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
-local CollectionService = game:GetService("CollectionService")
+local CS = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
+local SharedConfig = game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config")
 local lp = Players.LocalPlayer
 
 local settings = {
     infiniteStamina = false,
     speed = 16,
     monsterESP = false,
-    lootESP = false
+    lootESP = false,
+    giftESP = true,
 }
-
 local menuOpen = true
 local connections = {}
 
-local function connect(signal, fn)
-    local c = signal:Connect(fn)
+local function connect(sig, fn)
+    local c = sig:Connect(fn)
     table.insert(connections, c)
     return c
 end
 
 -- ===================== ESP =====================
-local monsterESPFolder = Instance.new("Folder", lp:WaitForChild("PlayerGui"))
-monsterESPFolder.Name = "MonsterESP"
+local folders = {
+    monster = Instance.new("Folder", lp:WaitForChild("PlayerGui")),
+    loot    = Instance.new("Folder", lp:WaitForChild("PlayerGui")),
+    gift    = Instance.new("Folder", lp:WaitForChild("PlayerGui")),
+}
+folders.monster.Name = "MonsterESP"
+folders.loot.Name = "LootESP"
+folders.gift.Name = "GiftESP"
 
-local lootESPFolder = Instance.new("Folder", lp:WaitForChild("PlayerGui"))
-lootESPFolder.Name = "LootESP"
-
-local monsterActive = {}
-local lootActive = {}
+local active = { monster = {}, loot = {}, gift = {} }
 
 local function clearTable(tbl)
-    for model, objs in pairs(tbl) do
-        for _, obj in ipairs(objs) do
-            pcall(function() obj:Destroy() end)
-        end
+    for _, objs in pairs(tbl) do
+        for _, o in ipairs(objs) do pcall(o.Destroy, o) end
     end
     table.clear(tbl)
 end
 
+local function clearOne(tbl, model)
+    local objs = tbl[model]
+    if not objs then return end
+    for _, o in ipairs(objs) do pcall(o.Destroy, o) end
+    tbl[model] = nil
+end
+
 local function createESP(model, folder, color, text, activeTbl)
     if activeTbl[model] then return end
-    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+    local root = model:FindFirstChild("HumanoidRootPart")
+        or model.PrimaryPart
+        or model:FindFirstChildWhichIsA("BasePart")
     if not root then return end
 
-    local highlight = Instance.new("Highlight")
-    highlight.Adornee = model
-    highlight.FillColor = color
-    highlight.OutlineColor = color:Lerp(Color3.new(1,1,1), 0.3)
-    highlight.FillTransparency = 0.5
-    highlight.OutlineTransparency = 0
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.Parent = folder
+    local h = Instance.new("Highlight")
+    h.Adornee = model
+    h.FillColor = color
+    h.OutlineColor = color:Lerp(Color3.new(1,1,1), 0.3)
+    h.FillTransparency = 0.5
+    h.OutlineTransparency = 0
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Parent = folder
 
-    local bill = Instance.new("BillboardGui")
-    bill.Adornee = root
-    bill.Size = UDim2.fromOffset(160, 40)
-    bill.StudsOffset = Vector3.new(0, 6, 0)
-    bill.AlwaysOnTop = true
-    bill.Parent = root
+    local b = Instance.new("BillboardGui")
+    b.Adornee = root
+    b.Size = UDim2.fromOffset(160, 40)
+    b.StudsOffset = Vector3.new(0, 6, 0)
+    b.AlwaysOnTop = true
+    b.MaxDistance = 500
+    b.Parent = folder
 
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundTransparency = 1
-    label.Text = text
-    label.TextColor3 = color
-    label.TextStrokeTransparency = 0.4
-    label.Font = Enum.Font.ArialBold
-    label.TextSize = 13
-    label.Parent = bill
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.fromScale(1, 1)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = color
+    l.TextStrokeTransparency = 0.4
+    l.Font = Enum.Font.ArialBold
+    l.TextSize = 13
+    l.Parent = b
 
-    activeTbl[model] = {highlight, bill}
+    activeTbl[model] = { h, b }
 
-    model.AncestryChanged:Connect(function()
+    connect(model.AncestryChanged, function()
         if not model.Parent and activeTbl[model] then
-            for _, o in ipairs(activeTbl[model]) do
-                pcall(function() o:Destroy() end)
-            end
-            activeTbl[model] = nil
+            clearOne(activeTbl, model)
         end
     end)
 end
 
-local function forceVisible(model)
+local ESP_CONFIG = {
+    loot = {
+        folder = folders.loot, activeTbl = active.loot,
+        getList = function()
+            local p = workspace:FindFirstChild("Pickups")
+            return p and p:GetChildren() or {}
+        end,
+        filter = function(m)
+            if not m:IsA("Model") then return false end
+            return not m:GetAttributes().Sucking
+        end,
+        color = function(m)
+            local a = m:GetAttributes()
+            if a.Rarity == "Rainbow" then return Color3.fromRGB(180, 100, 255)
+            elseif a.Rarity == "Golden"  then return Color3.fromRGB(255, 200, 50) 
+            elseif (tonumber(a.Value) or 0) >= 200 then return Color3.fromRGB(255, 50, 50) end
+            return Color3.fromRGB(80, 255, 120)
+        end,
+        text = function(m) return m.Name:upper() end,
+    },
+    gift = {
+        folder = folders.gift, activeTbl = active.gift,
+        getList = function()
+            local g = workspace:FindFirstChild("Gifts")
+            return g and g:GetChildren() or {}
+        end,
+        filter = function(m)
+            return m:IsA("Model") and m:FindFirstChild("Box") and m:FindFirstChild("Lid")
+        end,
+        color = function() return Color3.fromRGB(80, 120, 255) end,
+        text = function() return "GIFT" end,
+    },
+    monster = {
+        folder = folders.monster, activeTbl = active.monster,
+        getList = function() return workspace:GetChildren() end,
+        filter = function(m)
+            if not m:IsA("Model") then return false end
+            if not m:FindFirstChildOfClass("Humanoid") then return false end
+            if not m:FindFirstChild("HumanoidRootPart") then return false end
+            if m == lp.Character or m.Name == "Viewmodel" then return false end
+            if Players:GetPlayerFromCharacter(m) then return false end
+            return true
+        end,
+        color = function(m)
+            return m.Name == "Monster" and Color3.fromRGB(255, 40, 40) or Color3.fromRGB(255, 140, 40)
+        end,
+        text = function(m)
+            return m.Name == "Monster" and "MONSTER" or "FAKE"
+        end,
+    },
+}
+
+local function scanESP(kind)
+    local cfg = ESP_CONFIG[kind]
+    if not settings[kind .. "ESP"] then
+        clearTable(cfg.activeTbl)
+        return
+    end
+    for _, m in ipairs(cfg.getList()) do
+        if cfg.filter(m) and not cfg.activeTbl[m] then
+            createESP(m, cfg.folder, cfg.color(m), cfg.text(m), cfg.activeTbl)
+        end
+    end
+end
+
+local updateLootESP    = function() scanESP("loot")    end
+local updateGiftESP    = function() scanESP("gift")    end
+local updateMonsterESP = function() scanESP("monster") end
+
+-- ===================== FPS FIX =====================
+local function killFx(model)
+    if not model or not model:IsA("Model") then return end
     for _, d in ipairs(model:GetDescendants()) do
-        if d:IsA("BasePart") then
-            d.LocalTransparencyModifier = 0
+        if d:IsA("PointLight") or d:IsA("ParticleEmitter") then
+            d.Enabled = false
         end
     end
 end
 
--- Loot ESP
-local function updateLootESP()
-    if not settings.lootESP then
-        clearTable(lootActive)
-        return
-    end
-
-    local pickups = workspace:FindFirstChild("Pickups")
-    if not pickups then return end
-
-    for _, child in ipairs(pickups:GetChildren()) do
-        if child:IsA("Model") and not child:GetAttribute("Sucking") and not lootActive[child] then
-            local color = Color3.fromRGB(80, 255, 120)
-            if child.Name == "Teeth" then color = Color3.fromRGB(255, 80, 80)
-            elseif child.Name == "MusicBox" then color = Color3.fromRGB(180, 100, 255)
-            elseif child.Name:find("Coin") or child.Name:find("Gold") then color = Color3.fromRGB(255, 200, 50) end
-            createESP(child, lootESPFolder, color, child.Name:upper(), lootActive)
-        end
-    end
+local function killFxAll(folder)
+    if not folder then return end
+    for _, c in ipairs(folder:GetChildren()) do killFx(c) end
 end
 
--- Monster ESP
-local function updateMonsterESP()
-    if not settings.monsterESP then
-        clearTable(monsterActive)
-        return
-    end
-
-    local monsterModel = workspace:FindFirstChild("Monster")
-    if monsterModel and not monsterActive[monsterModel] then
-        forceVisible(monsterModel)
-        createESP(monsterModel, monsterESPFolder, Color3.fromRGB(255, 40, 40), "MONSTER", monsterActive)
-    end
-
-    for _, model in ipairs(workspace:GetChildren()) do
-        if model:IsA("Model") 
-            and model:FindFirstChildOfClass("Humanoid")
-            and model:FindFirstChild("HumanoidRootPart")
-            and model ~= lp.Character
-            and model ~= monsterModel
-            and model.Name ~= "Viewmodel"
-            and not Players:GetPlayerFromCharacter(model)
-            and not monsterActive[model]
-        then
-            forceVisible(model)
-            createESP(model, monsterESPFolder, Color3.fromRGB(255, 140, 40), "FAKE", monsterActive)
-        end
-    end
-end
-
-connect(workspace.DescendantAdded, function(desc)
-    if not settings.monsterESP then return end
-    if desc:IsA("Model") and desc:FindFirstChildOfClass("Humanoid") then
-        task.defer(updateMonsterESP)
-    end
+-- debounced monster refresh
+local monsterPending = false
+connect(workspace.DescendantAdded, function()
+    if not settings.monsterESP or monsterPending then return end
+    monsterPending = true
+    task.delay(0.1, function()
+        monsterPending = false
+        updateMonsterESP()
+    end)
 end)
 
 task.spawn(function()
     local pickups = workspace:WaitForChild("Pickups", 15)
     if pickups then
-        connect(pickups.ChildAdded, function()
-            if settings.lootESP then task.defer(updateLootESP) end
+        killFxAll(pickups)
+        connect(pickups.ChildAdded, function(child)
+            killFx(child)
+            task.defer(updateLootESP)
+        end)
+        connect(pickups.ChildRemoved, function(child)
+            clearOne(active.loot, child)
+        end)
+    end
+
+    local gifts = workspace:WaitForChild("Gifts", 15)
+    if gifts then
+        connect(gifts.ChildAdded, function()
+            task.defer(updateGiftESP)
+        end)
+        connect(gifts.ChildRemoved, function(child)
+            clearOne(active.gift, child)
         end)
     end
 end)
 
-connect(workspace.ChildAdded, function(child)
-    if child.Name == "Pickups" and settings.lootESP then
-        task.delay(0.6, updateLootESP)
-    end
-end)
-
--- ===================== MAIN LOOP =====================
-local lastESP = 0
+-- ===================== FULLBRIGHT + CULL =====================
+local MAX_DIST = 100
 local lastLight = 0
-
-connect(RunService.Heartbeat, function()
+connect(RS.Heartbeat, function()
     local now = os.clock()
+    if now - lastLight < 0.5 then return end
+    lastLight = now
 
-    -- ESP реже
-    if now - lastESP > 0.25 then
-        lastESP = now
-        if settings.monsterESP then updateMonsterESP() end
-        if settings.lootESP then updateLootESP() end
-    end
-
-    -- Fullbright
-    if now - lastLight > 0.5 then
-        lastLight = now
-        Lighting.Ambient = Color3.fromRGB(90, 90, 100)
-        Lighting.OutdoorAmbient = Color3.fromRGB(110, 110, 120)
-        Lighting.ExposureCompensation = 0.15
-        Lighting.Brightness = 1.8
-
-        local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
-        if atmo then
-            atmo.Density = 0.08
-            atmo.Haze = 0
-        end
-
-        for _, light in ipairs(CollectionService:GetTagged("CeilingLight")) do
-            if light:IsA("BasePart") then
-                local sl = light:FindFirstChildOfClass("SurfaceLight")
-                if sl then
-                    sl.Enabled = true
-                    sl.Brightness = 1.4
+    local cam = workspace.CurrentCamera
+    local pickups = workspace:FindFirstChild("Pickups")
+    if pickups and cam then
+        local camPos = cam.CFrame.Position
+        for _, c in ipairs(pickups:GetChildren()) do
+            if c:IsA("Model") then
+                local ok, pivot = pcall(c.GetPivot, c)
+                if ok then
+                    local vis = (pivot.Position - camPos).Magnitude <= MAX_DIST
+                    for _, d in ipairs(c:GetDescendants()) do
+                        if d:IsA("BillboardGui") and d.Enabled ~= vis then
+                            d.Enabled = vis
+                        end
+                    end
                 end
-                light.Material = Enum.Material.Neon
             end
         end
     end
+
+    Lighting.Ambient = Color3.fromRGB(90, 90, 100)
+    Lighting.OutdoorAmbient = Color3.fromRGB(110, 110, 120)
+    Lighting.ExposureCompensation = 0.15
+    Lighting.Brightness = 1.8
+    local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+    if atmo then
+        atmo.Density = 0.08
+        atmo.Haze = 0
+    end
+    for _, light in ipairs(CS:GetTagged("CeilingLight")) do
+        if light:IsA("BasePart") then
+            local sl = light:FindFirstChildOfClass("SurfaceLight")
+            if sl then
+                sl.Enabled = true
+                sl.Brightness = 1.4
+            end
+            light.Material = Enum.Material.Neon
+        end
+    end
 end)
 
--- Weapon
+-- ===================== WEAPON AUTO-FIRE =====================
 local weaponEvent
 for _, obj in ipairs(game.ReplicatedStorage:GetDescendants()) do
     if obj:IsA("RemoteEvent") and obj.Name:lower():find("weapon") then
@@ -221,177 +272,206 @@ for _, obj in ipairs(game.ReplicatedStorage:GetDescendants()) do
     end
 end
 
-local shooting = false
-local lastShot = 0
-
-UserInputService.InputBegan:Connect(function(input, gpe)
-    if not gpe and input.UserInputType == Enum.UserInputType.MouseButton1 then
+local shooting, lastShot = false, 0
+connect(UIS.InputBegan, function(input, gpe)
+    if not gpe and not menuOpen and input.UserInputType == Enum.UserInputType.MouseButton1 then
         shooting = true
     end
 end)
-UserInputService.InputEnded:Connect(function(input)
+connect(UIS.InputEnded, function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 then
         shooting = false
     end
 end)
 
-connect(RunService.RenderStepped, function()
+-- ===================== STAMINA =====================
+local staminaCfg, origDrain, origRegen
+pcall(function()
+    local Config = require(SharedConfig)
+    if Config and Config.Player then
+        staminaCfg  = Config.Player
+        origDrain   = staminaCfg.StaminaDrain
+        origRegen   = staminaCfg.StaminaRegen
+    end
+end)
+
+local function applyInfiniteStamina(on)
+    if not staminaCfg then return end
+    pcall(function()
+        if on then
+            staminaCfg.StaminaDrain = 1
+            staminaCfg.StaminaRegen = 1000
+        else
+            staminaCfg.StaminaDrain = origDrain or staminaCfg.StaminaDrain
+            staminaCfg.StaminaRegen = origRegen or staminaCfg.StaminaRegen
+        end
+    end)
+end
+
+-- ===================== MAIN LOOP =====================
+connect(RS.RenderStepped, function()
     if menuOpen then
-        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-        UserInputService.MouseIconEnabled = true
-        pcall(function()
-            game:GetService("GuiService").SelectedObject = nil
-        end)
+        UIS.MouseBehavior = Enum.MouseBehavior.Default
+        UIS.MouseIconEnabled = true
+        GuiService.SelectedObject = nil
     end
 
-    -- Speed / Stamina
     local char = lp.Character
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if hum and hum.Health > 0 then
-        if settings.speed ~= 16 then
-             hum.WalkSpeed = settings.speed
-        end
-        if settings.infiniteStamina then
-            lp:SetAttribute("Stamina", 100)
-        end
+    if hum and hum.Health > 0 and hum.WalkSpeed ~= settings.speed then
+        hum.WalkSpeed = settings.speed
     end
 
-    if not weaponEvent or not shooting then return end
+    if not weaponEvent or not shooting or menuOpen then return end
     local tool = char:FindFirstChildOfClass("Tool")
     if not tool then return end
     local item = tool:GetAttribute("Item")
     if item ~= "Pistol" and item ~= "Minigun" then return end
-
-    if os.clock() - lastShot > 0.03 then
-        lastShot = os.clock()
-        local head = char:FindFirstChild("Head")
-        if head then
-            local dir = workspace.CurrentCamera.CFrame.LookVector * 200
-            weaponEvent:FireServer("Shoot", item, dir)
-        end
+    if os.clock() - lastShot < 0.03 then return end
+    lastShot = os.clock()
+    if char:FindFirstChild("Head") then
+        weaponEvent:FireServer("Shoot", item, workspace.CurrentCamera.CFrame.LookVector)
     end
 end)
 
 -- ===================== GUI =====================
-local gui = Instance.new("ScreenGui", lp.PlayerGui)
+local gui = Instance.new("ScreenGui")
 gui.Name = "CheatMenu"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999
+gui.Parent = lp.PlayerGui
 
-local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.fromOffset(220, 260)
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(220, 240)
 frame.Position = UDim2.new(0, 10, 0.4, 0)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 frame.Active = true
+frame.Parent = gui
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
 
-local title = Instance.new("TextLabel", frame)
+local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 28)
 title.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
 title.Text = "MENU [RightShift]"
-title.TextColor3 = Color3.new(1,1,1)
+title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.SourceSansBold
 title.TextSize = 14
+title.Parent = frame
 Instance.new("UICorner", title).CornerRadius = UDim.new(0, 8)
 
--- Drag
 local dragging, dragStart, startPos
-title.InputBegan:Connect(function(i)
+connect(title.InputBegan, function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = true
         dragStart = i.Position
         startPos = frame.Position
     end
 end)
-UserInputService.InputChanged:Connect(function(i)
+connect(UIS.InputChanged, function(i)
     if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
         local d = i.Position - dragStart
-        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y
+        )
     end
 end)
-UserInputService.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+connect(UIS.InputEnded, function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = false
+    end
 end)
 
-local function makeToggle(text, y, key)
-    local btn = Instance.new("TextButton", frame)
+local function makeToggle(text, y, key, onChange)
+    local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(1, -16, 0, 28)
     btn.Position = UDim2.fromOffset(8, y)
-    btn.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-    btn.Text = text .. ": OFF"
-    btn.TextColor3 = Color3.new(1,1,1)
+    btn.BackgroundColor3 = settings[key] and Color3.fromRGB(40, 120, 40) or Color3.fromRGB(50, 50, 50)
+    btn.Text = text .. ": " .. (settings[key] and "ON" or "OFF")
+    btn.TextColor3 = Color3.new(1, 1, 1)
     btn.Font = Enum.Font.SourceSans
     btn.TextSize = 13
+    btn.Parent = frame
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
     btn.Activated:Connect(function()
         settings[key] = not settings[key]
         btn.Text = text .. ": " .. (settings[key] and "ON" or "OFF")
         btn.BackgroundColor3 = settings[key] and Color3.fromRGB(40, 120, 40) or Color3.fromRGB(50, 50, 50)
-        if key == "monsterESP" or key == "lootESP" then
-            updateMonsterESP()
-            updateLootESP()
-        end
+        if onChange then onChange() end
     end)
 end
 
-makeToggle("Infinite Stamina", 38, "infiniteStamina")
-makeToggle("Monster ESP", 72, "monsterESP")
-makeToggle("Loot ESP", 106, "lootESP")
+local function refreshESPs()
+    updateMonsterESP(); updateLootESP(); updateGiftESP()
+end
 
-local speedLabel = Instance.new("TextLabel", frame)
+makeToggle("Infinite Stamina", 38, "infiniteStamina",
+    function() applyInfiniteStamina(settings.infiniteStamina) end)
+makeToggle("Monster ESP", 72, "monsterESP", refreshESPs)
+makeToggle("Loot ESP", 106, "lootESP", refreshESPs)
+
+local speedLabel = Instance.new("TextLabel")
 speedLabel.Size = UDim2.new(1, -16, 0, 18)
 speedLabel.Position = UDim2.fromOffset(8, 142)
 speedLabel.BackgroundTransparency = 1
 speedLabel.Text = "Speed: 16"
-speedLabel.TextColor3 = Color3.new(1,1,1)
+speedLabel.TextColor3 = Color3.new(1, 1, 1)
 speedLabel.Font = Enum.Font.SourceSans
 speedLabel.TextSize = 13
+speedLabel.Parent = frame
 
-local slider = Instance.new("TextButton", frame)
+local slider = Instance.new("TextButton")
 slider.Size = UDim2.new(1, -16, 0, 18)
 slider.Position = UDim2.fromOffset(8, 162)
 slider.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
 slider.Text = ""
+slider.Parent = frame
 Instance.new("UICorner", slider).CornerRadius = UDim.new(0, 4)
 
-local fill = Instance.new("Frame", slider)
+local fill = Instance.new("Frame")
 fill.Size = UDim2.new(0, 0, 1, 0)
 fill.BackgroundColor3 = Color3.fromRGB(80, 140, 255)
+fill.Parent = slider
 Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 4)
 
-slider.InputBegan:Connect(function(input)
+connect(slider.InputBegan, function(input)
     if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
     local conn
-    conn = UserInputService.InputChanged:Connect(function(inp)
+    conn = UIS.InputChanged:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseMovement then
-            local rel = math.clamp((inp.Position.X - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1)
+            local rel = math.clamp(
+                (inp.Position.X - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1
+            )
             settings.speed = math.floor(16 + rel * 80)
             fill.Size = UDim2.new(rel, 0, 1, 0)
             speedLabel.Text = "Speed: " .. settings.speed
         end
     end)
-    UserInputService.InputEnded:Once(function()
+    UIS.InputEnded:Once(function()
         if conn then conn:Disconnect() end
     end)
 end)
 
-local unloadBtn = Instance.new("TextButton", frame)
+local unloadBtn = Instance.new("TextButton")
 unloadBtn.Size = UDim2.new(1, -16, 0, 26)
 unloadBtn.Position = UDim2.fromOffset(8, 192)
 unloadBtn.BackgroundColor3 = Color3.fromRGB(150, 40, 40)
 unloadBtn.Text = "UNLOAD"
-unloadBtn.TextColor3 = Color3.new(1,1,1)
+unloadBtn.TextColor3 = Color3.new(1, 1, 1)
 unloadBtn.Font = Enum.Font.SourceSansBold
+unloadBtn.Parent = frame
 Instance.new("UICorner", unloadBtn).CornerRadius = UDim.new(0, 6)
 
 local function unload()
-    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-    clearTable(monsterActive)
-    clearTable(lootActive)
-    monsterESPFolder:Destroy()
-    lootESPFolder:Destroy()
+    for _, c in ipairs(connections) do pcall(c.Disconnect, c) end
+    clearTable(active.monster)
+    clearTable(active.loot)
+    clearTable(active.gift)
+    folders.monster:Destroy()
+    folders.loot:Destroy()
+    folders.gift:Destroy()
     gui:Destroy()
     getgenv().cheat.unload = nil
 end
@@ -399,7 +479,7 @@ end
 unloadBtn.Activated:Connect(unload)
 getgenv().cheat.unload = unload
 
-connect(UserInputService.InputBegan, function(input)
+connect(UIS.InputBegan, function(input)
     if input.KeyCode == Enum.KeyCode.RightShift then
         menuOpen = not menuOpen
         frame.Visible = menuOpen
